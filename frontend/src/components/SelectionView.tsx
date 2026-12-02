@@ -34,7 +34,6 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [deskFilter, setDeskFilter] = useState('all');
   const [hubFilter, setHubFilter] = useState('all');
-  const [programmeFilter, setProgrammeFilter] = useState<'all' | 'offcycle' | 'summer'>('all');
   const [hideApplied, setHideApplied] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [previewMode, setPreviewMode] = useState<'web' | 'details'>('web');
@@ -43,7 +42,7 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
 
   const selectedOffers = useMemo(() => {
     return offers
-      .filter((o) => o.is_favorite)
+      .filter((o) => o.is_favorite && (o.programme_type || 'offcycle') === 'offcycle')
       .sort((a, b) => (b.qwen_score || 0) - (a.qwen_score || 0) || b.id - a.id);
   }, [offers]);
 
@@ -61,7 +60,6 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return selectedOffers.filter((o) => {
       if (hideApplied && o.is_applied) return false;
-      if (programmeFilter !== 'all' && (o.programme_type || 'offcycle') !== programmeFilter) return false;
       if (deskFilter !== 'all' && o.desk !== deskFilter) return false;
       if (hubFilter !== 'all' && o.location !== hubFilter) return false;
       if (q) {
@@ -70,7 +68,7 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
       }
       return true;
     });
-  }, [selectedOffers, searchQuery, deskFilter, hubFilter, programmeFilter, hideApplied]);
+  }, [selectedOffers, searchQuery, deskFilter, hubFilter, hideApplied]);
 
   const effectiveSelectedId = useMemo(() => {
     if (!filteredOffers.length) return null;
@@ -162,16 +160,6 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
                 {d}
               </option>
             ))}
-          </select>
-
-          <select
-            value={programmeFilter}
-            onChange={(e) => setProgrammeFilter(e.target.value as 'all' | 'offcycle' | 'summer')}
-            className="sq-input max-w-[165px]"
-          >
-            <option value="all">Tous formats</option>
-            <option value="offcycle">Off-Cycle 6 mois</option>
-            <option value="summer">Summer (10 sem.)</option>
           </select>
 
           <select

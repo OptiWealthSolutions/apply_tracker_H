@@ -272,7 +272,7 @@ export const SummerSpringView: React.FC<SummerSpringViewProps> = ({
                             className={`p-0.5 cursor-pointer ${
                               offer.is_favorite ? 'text-[#1f5fbf]' : 'text-[#9ca3af] hover:text-black'
                             }`}
-                            title={offer.is_favorite ? 'Retirer de la Sélection' : 'Ajouter à la Sélection'}
+                            title={offer.is_favorite ? 'Retirer des favoris (Ridge)' : 'Marquer favori (entraîne Ridge)'}
                           >
                             <Bookmark className="w-3.5 h-3.5" fill={offer.is_favorite ? 'currentColor' : 'none'} />
                           </button>
@@ -379,10 +379,10 @@ export const SummerSpringView: React.FC<SummerSpringViewProps> = ({
                         type="button"
                         onClick={() => onToggleFavorite(activeOffer.id)}
                         className={`sq-btn ${activeOffer.is_favorite ? 'bg-black text-white border-black' : ''}`}
-                        title={activeOffer.is_favorite ? 'Dans la Sélection' : 'Ajouter à la Sélection'}
+                        title="Marquer comme favori (entraîne Ridge)"
                       >
                         <Bookmark className="w-3 h-3" />
-                        <span>{activeOffer.is_favorite ? 'Sélectionné' : 'Sélection'}</span>
+                        <span>{activeOffer.is_favorite ? 'Favori' : 'Favori'}</span>
                       </button>
 
                       {!activeOffer.is_applied && (

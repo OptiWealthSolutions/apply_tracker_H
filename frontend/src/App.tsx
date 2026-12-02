@@ -391,7 +391,7 @@ export function App() {
       (a.follow_up_date && a.status === 'applied' && new Date(a.follow_up_date) <= new Date())
   ).length;
 
-  const selectionCount = offers.filter((o) => o.is_favorite).length;
+  const selectionCount = offers.filter((o) => o.is_favorite && (o.programme_type || 'offcycle') === 'offcycle').length;
   const summerSpringCount = offers.filter((o) => o.programme_type === 'summer' || o.programme_type === 'spring').length;
 
   return (
