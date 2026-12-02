@@ -32,6 +32,7 @@ export interface JobOffer {
   is_applied: boolean;
   is_dismissed?: boolean;
   ats_platform?: string;
+  programme_type?: 'offcycle' | 'summer' | 'spring';
   qwen_score?: number;
   qwen_reasons?: string;
   hard_flags?: string;
@@ -361,6 +362,18 @@ export interface SuggestedBoutique {
   specialties: string[];
   leo_fit_angle: string;
   is_tracked: boolean;
+}
+
+export interface SummerSpringPortal {
+  id: string;
+  company: string;
+  programme: string;
+  type: string;
+  locations: string;
+  timing: string;
+  eligibility: string;
+  portal_url: string;
+  notes: string;
 }
 
 export interface EducationalResource {

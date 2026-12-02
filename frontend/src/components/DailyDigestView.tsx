@@ -253,11 +253,10 @@ export const DailyDigestView: React.FC<DailyDigestViewProps> = ({
               className="text-[11px] font-bold text-[#111818] bg-transparent outline-none cursor-pointer"
               title="Date de début personnelle (calibre le scoring Qwen3 + Ridge)"
             >
+              <option value="Mai 2027">Mai 2027</option>
               <option value="Juin 2027">Juin 2027</option>
               <option value="Juillet 2027">Juillet 2027</option>
               <option value="Septembre 2027">Septembre 2027</option>
-              <option value="Janvier 2027">Janvier 2027</option>
-              <option value="Avril 2027">Avril 2027</option>
             </select>
           </div>
 
@@ -268,9 +267,8 @@ export const DailyDigestView: React.FC<DailyDigestViewProps> = ({
             className="sq-input h-[28px] py-0 px-2 text-[10px] font-bold uppercase tracking-wider"
             title="Filtrer les offres par date de début"
           >
-            <option value="all">DÉBUT : TOUS</option>
-            <option value="juin_2027">JUIN / ÉTÉ 2027</option>
-            <option value="janvier_2027">JANVIER 2027</option>
+            <option value="all">DÉBUT : MAI/JUIN 2027+</option>
+            <option value="juin_2027">MAI / JUIN / ÉTÉ 2027</option>
             <option value="septembre_2027">SEPTEMBRE 2027</option>
             <option value="flexible">FLEXIBLE</option>
           </select>

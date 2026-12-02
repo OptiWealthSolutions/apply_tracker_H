@@ -38,6 +38,7 @@ class JobOfferResponse(JobOfferBase):
     is_applied: bool = False
     is_dismissed: bool = False
     ats_platform: Optional[str] = "direct"
+    programme_type: Optional[str] = "offcycle"
     qwen_score: Optional[float] = None
     qwen_reasons: Optional[str] = None
     hard_flags: Optional[str] = None

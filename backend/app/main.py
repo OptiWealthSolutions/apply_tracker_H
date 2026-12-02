@@ -56,7 +56,7 @@ from .bank_career_crawler import get_bank_directory, search_bank_careers_live
 from .suggestions_directory import SUGGESTED_BOUTIQUES
 from .boutique_contact_scraper import enrich_all_boutiques
 from .local_llm import is_valid_person_candidate
-from .date_extractor import extract_internship_dates
+from .date_extractor import extract_internship_dates, classify_programme_type, is_before_may_2027
 from .recommender import compute_knn_recommendations
 from .email_generator import generate_application_pitch
 from .interview_prep import get_interview_prep_for_desk
@@ -326,6 +326,27 @@ def _active_offers_query(db: Session):
     )
 
 
+def _to_offer_response(o: JobOffer) -> JobOfferResponse:
+    """Serializes a JobOffer ORM row with derived programme_type ('offcycle' | 'summer' | 'spring')."""
+    resp = JobOfferResponse.model_validate(o)
+    resp.programme_type = classify_programme_type(
+        o.title or "",
+        o.description or "",
+        o.contract_type or "",
+        o.duration_months or "",
+    )
+    return resp
+
+
+def _is_offer_eligible_may_2027(o: JobOffer) -> bool:
+    """Strict guard ensuring no expired or pre-May 2027 offer surfaces."""
+    if is_offer_text_expired(o.title or "", o.description or ""):
+        return False
+    if is_before_may_2027(o.start_date, o.title or "", o.description or "", o.contract_type or ""):
+        return False
+    return True
+
+
 # ==========================================================
 # DAILY DIGEST & QWEN3 + RIDGE ENGINE ENDPOINTS
 # ==========================================================
@@ -351,10 +372,7 @@ def get_daily_digest(
         profile = db.query(UserProfile).first()
 
     raw_offers = _active_offers_query(db).all()
-    offers = [
-        o for o in raw_offers
-        if not is_offer_text_expired(o.title or "", o.description or "")
-    ]
+    offers = [o for o in raw_offers if _is_offer_eligible_may_2027(o)]
 
     engine_res = qwen_ridge_engine.score_offers(offers, profile, db, persist_scores=True)
     scored_map = engine_res.get("scored", {})
@@ -412,7 +430,7 @@ def get_daily_digest(
 
         enriched.append(
             DigestOfferItem(
-                offer=JobOfferResponse.model_validate(o),
+                offer=_to_offer_response(o),
                 qwen_score=q_score,
                 freshness_days=days,
                 freshness_label=f_label,
@@ -510,6 +528,7 @@ def get_job_offers(
     start_period: Optional[str] = None,
     duration: Optional[str] = None,
     ats_platform: Optional[str] = None,
+    programme_type: Optional[str] = None,
     no_login_only: bool = False,
     only_favorites: bool = False,
     only_verified: bool = True,
@@ -543,8 +562,243 @@ def get_job_offers(
         q = q.filter(JobOffer.is_favorite == True)
 
     rows = q.order_by(desc(JobOffer.qwen_score), desc(JobOffer.date_posted), desc(JobOffer.id)).limit(limit).all()
-    # Final strict guard: never surface expired offers
-    return [r for r in rows if not is_offer_text_expired(r.title or "", r.description or "")]
+    # Final strict guard: never surface expired or pre-May 2027 offers
+    out: List[JobOfferResponse] = []
+    for r in rows:
+        if not _is_offer_eligible_may_2027(r):
+            continue
+        item = _to_offer_response(r)
+        if programme_type and programme_type != "all":
+            if programme_type == "summer_spring":
+                if item.programme_type not in ("summer", "spring"):
+                    continue
+            elif item.programme_type != programme_type:
+                continue
+        out.append(item)
+    return out
+
+
+@app.post("/api/offers/enforce-may-2027")
+def enforce_may_2027_dates(
+    extra_early_updates: Optional[dict[int, str]] = Body(None, embed=True),
+    db: Session = Depends(get_db),
+):
+    """
+    Re-extracts start dates with updated rules, applies any verified live-page date overrides,
+    and dismisses/unfavorites any offer confirmed to start before May 2027 or already closed.
+    """
+    all_offers = db.query(JobOffer).all()
+    retagged = 0
+    dismissed = 0
+    for o in all_offers:
+        if extra_early_updates and o.id in extra_early_updates:
+            o.start_date = extra_early_updates[o.id]
+            retagged += 1
+        else:
+            sd, ed, dur = extract_internship_dates(o.title or "", o.description or "", o.contract_type or "")
+            # Update if previously misclassified as Juin 2027 / Flexible / None when text reveals an earlier date
+            if sd != "Flexible / Non précisée" and o.start_date in (None, "", "Flexible / Non précisée", "Juin 2027"):
+                if o.start_date != sd:
+                    o.start_date = sd
+                    o.end_date = ed
+                    o.duration_months = dur
+                    retagged += 1
+
+        if not _is_offer_eligible_may_2027(o) or (extra_early_updates and o.id in extra_early_updates):
+            if not o.is_dismissed or o.is_favorite:
+                o.is_dismissed = True
+                o.is_favorite = False
+                dismissed += 1
+
+    db.commit()
+    remaining = len([o for o in _active_offers_query(db).all() if _is_offer_eligible_may_2027(o)])
+    return {"status": "ok", "retagged": retagged, "dismissed": dismissed, "remaining_may_2027_plus": remaining}
+
+
+SUMMER_SPRING_PORTALS = [
+    {
+        "id": "jpm_programs",
+        "company": "J.P. Morgan",
+        "programme": "Spring Week & Summer Analyst (Global Markets / CIB)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris",
+        "timing": "Spring : Mars–Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Spring : L1/L2 (Class of 2029) · Summer : M1/Avant-dernière année (Class of 2028)",
+        "portal_url": "https://careers.jpmorgan.com/global/en/students/programs",
+        "notes": "Recrutement glissant (rolling). Tests Pymetrics / HireVue dès dépôt du dossier.",
+    },
+    {
+        "id": "gs_programs",
+        "company": "Goldman Sachs",
+        "programme": "Spring Internship & Summer Analyst (Global Banking & Markets)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris / Francfort",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Global Markets (S&T, Strats, Structuring), Asset & Wealth Management",
+        "portal_url": "https://www.goldmansachs.com/careers/students/programs/",
+        "notes": "Candidatures séparées par division et bureau (Londres vs Paris). HireVue automatique.",
+    },
+    {
+        "id": "ms_programs",
+        "company": "Morgan Stanley",
+        "programme": "Spring Insight & Summer Analyst (Sales & Trading / Quant)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Institutional Equities, Fixed Income, Quantitative Finance",
+        "portal_url": "https://www.morganstanley.com/people-opportunities/students-graduates",
+        "notes": "Très fort focus sur les tests numériques/logiques et la culture macro/marchés.",
+    },
+    {
+        "id": "barclays_programs",
+        "company": "Barclays",
+        "programme": "Spring Insight & Summer Analyst (Markets & Structuring)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris",
+        "timing": "Spring : Mars–Avril 2027 · Summer : Juin–Août 2027 (9-10 sem.)",
+        "eligibility": "Markets (Sales, Trading, Structuring), Quantitative Analytics",
+        "portal_url": "https://search.jobs.barclays/students-and-graduates",
+        "notes": "Ouvre aussi des parcours Off-Cycle 6 mois en parallèle des Summer cohorts.",
+    },
+    {
+        "id": "bofa_programs",
+        "company": "Bank of America",
+        "programme": "Spring Insight & Summer Analyst (Global Markets / FICC / Equities)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Global Markets Sales & Trading, Quantitative Strategies",
+        "portal_url": "https://campus.bankofamerica.com/careers.html",
+        "notes": "Évaluations en ligne + Assessment Centre dès l'automne/hiver.",
+    },
+    {
+        "id": "citi_programs",
+        "company": "Citi",
+        "programme": "Spring Insight & Markets Summer Analyst",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris / Dublin",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Markets & Securities Services (FX, Rates, Spread Products, Equities)",
+        "portal_url": "https://jobs.citi.com/students-and-graduates",
+        "notes": "Forte présence sur FX, Taux et Markets à Londres et Paris.",
+    },
+    {
+        "id": "ubs_programs",
+        "company": "UBS",
+        "programme": "Spring Insight & Summer Internship (Global Markets / GWM)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Zurich / Genève",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Global Markets, Investment Bank, Wealth Management",
+        "portal_url": "https://www.ubs.com/global/en/careers/students-and-graduates.html",
+        "notes": "Plateforme suisse & londonienne majeure pour FX, Structurés et Wealth Management.",
+    },
+    {
+        "id": "bnp_programs",
+        "company": "BNP Paribas CIB",
+        "programme": "Spring Insight / Summer Internship (Global Markets London)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (9-10 sem.)",
+        "eligibility": "Global Markets (EQD, FICC, Structuring), Market Risk",
+        "portal_url": "https://group.bnpparibas/emploi-carriere/toutes-offres-emploi/stage",
+        "notes": "Propose à la fois des Summer/Spring à Londres et des stages césure 6 mois à Paris.",
+    },
+    {
+        "id": "sg_programs",
+        "company": "Société Générale CIB",
+        "programme": "Summer Internship & Spring Insight (Global Markets)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "MARK (Global Markets, EQD, FICC, Structuring)",
+        "portal_url": "https://careers.societegenerale.com/",
+        "notes": "Référence mondiale sur les dérivés actions et structurés.",
+    },
+    {
+        "id": "nomura_programs",
+        "company": "Nomura",
+        "programme": "Spring Insight & Summer Internship (Global Markets)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris",
+        "timing": "Spring : Mars–Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Global Markets (Fixed Income, Equities, Structuring)",
+        "portal_url": "https://www.nomura.com/careers/",
+        "notes": "Forte exposition Credit/Rates/Structuring à Londres.",
+    },
+    {
+        "id": "flow_traders_programs",
+        "company": "Flow Traders",
+        "programme": "Trading Spring / Discovery & Summer Internship",
+        "type": "Spring + Summer",
+        "locations": "Amsterdam / Londres",
+        "timing": "Summer : Juin–Août 2027 · Discovery events Printemps",
+        "eligibility": "ETF & Fixed Income Market Making (profils Finance/Quant)",
+        "portal_url": "https://job-boards.greenhouse.io/flowtraders",
+        "notes": "Greenhouse sans login. Tests de calcul mental et probabilités rapides.",
+    },
+    {
+        "id": "imc_programs",
+        "company": "IMC Trading",
+        "programme": "Launchpad (Spring Insight) & Summer Trading/Research Intern",
+        "type": "Spring + Summer",
+        "locations": "Amsterdam / Chicago / Londres",
+        "timing": "Spring Launchpad : Mars–Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Trading & Quantitative Research",
+        "portal_url": "https://job-boards.eu.greenhouse.io/imc",
+        "notes": "Greenhouse sans login. Programme Launchpad européen très structuré.",
+    },
+    {
+        "id": "janestreet_programs",
+        "company": "Jane Street",
+        "programme": "FOCUS / Insight Programs (Spring) & Summer Trading Intern",
+        "type": "Spring + Summer",
+        "locations": "Londres / New York",
+        "timing": "Insight : Printemps 2027 · Summer : Juin–Août 2027 (10-12 sem.)",
+        "eligibility": "Quantitative Trading & Strategy",
+        "portal_url": "https://www.janestreet.com/join-jane-street/programs-and-events/",
+        "notes": "Entretiens centrés probabilités, espérance mathématique et market-making games.",
+    },
+    {
+        "id": "optiver_programs",
+        "company": "Optiver",
+        "programme": "FutureFocus (Spring) & Summer Trading Intern",
+        "type": "Spring + Summer",
+        "locations": "Amsterdam / Londres",
+        "timing": "Spring : Printemps 2027 · Summer : Juin–Août 2027 (8-10 sem.)",
+        "eligibility": "Trading & Quantitative Research",
+        "portal_url": "https://optiver.com/working-at-optiver/career-opportunities/",
+        "notes": "Test Zap-N + 80-in-8 mental math test en première étape.",
+    },
+    {
+        "id": "man_group_programs",
+        "company": "Man Group (AHL / GLG)",
+        "programme": "Spring Insight & Summer Intern (Macro / Quant / Multi-Strat)",
+        "type": "Spring + Summer",
+        "locations": "Londres",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Man AHL (Quant/CTA) & Man GLG (Discretionary Macro/Equities)",
+        "portal_url": "https://job-boards.eu.greenhouse.io/mangroup",
+        "notes": "Greenhouse sans login.",
+    },
+    {
+        "id": "blackrock_programs",
+        "company": "BlackRock",
+        "programme": "Spring Insight & Summer Analyst (Portfolio Management / Aladdin / Markets)",
+        "type": "Spring + Summer",
+        "locations": "Londres / Paris / Zurich",
+        "timing": "Spring : Avril 2027 · Summer : Juin–Août 2027 (10 sem.)",
+        "eligibility": "Investments, Multi-Asset, Fixed Income, Risk & Quantitative Analysis",
+        "portal_url": "https://careers.blackrock.com/early-careers/",
+        "notes": "Premier gestionnaire mondial ; forte passerelle vers Portfolio Analytics & Macro.",
+    },
+]
+
+
+@app.get("/api/summer-spring/portals")
+def get_summer_spring_portals():
+    """Returns curated bank, hedge fund, and market-maker portals for Spring Weeks & Summer 2027."""
+    return SUMMER_SPRING_PORTALS
 
 
 @app.post("/api/offers", response_model=JobOfferResponse, status_code=status.HTTP_201_CREATED)

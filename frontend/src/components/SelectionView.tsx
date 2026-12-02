@@ -34,6 +34,7 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [deskFilter, setDeskFilter] = useState('all');
   const [hubFilter, setHubFilter] = useState('all');
+  const [programmeFilter, setProgrammeFilter] = useState<'all' | 'offcycle' | 'summer'>('all');
   const [hideApplied, setHideApplied] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [previewMode, setPreviewMode] = useState<'web' | 'details'>('web');
@@ -60,6 +61,7 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return selectedOffers.filter((o) => {
       if (hideApplied && o.is_applied) return false;
+      if (programmeFilter !== 'all' && (o.programme_type || 'offcycle') !== programmeFilter) return false;
       if (deskFilter !== 'all' && o.desk !== deskFilter) return false;
       if (hubFilter !== 'all' && o.location !== hubFilter) return false;
       if (q) {
@@ -68,7 +70,7 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
       }
       return true;
     });
-  }, [selectedOffers, searchQuery, deskFilter, hubFilter, hideApplied]);
+  }, [selectedOffers, searchQuery, deskFilter, hubFilter, programmeFilter, hideApplied]);
 
   const effectiveSelectedId = useMemo(() => {
     if (!filteredOffers.length) return null;
@@ -163,6 +165,16 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
           </select>
 
           <select
+            value={programmeFilter}
+            onChange={(e) => setProgrammeFilter(e.target.value as 'all' | 'offcycle' | 'summer')}
+            className="sq-input max-w-[165px]"
+          >
+            <option value="all">Tous formats</option>
+            <option value="offcycle">Off-Cycle 6 mois</option>
+            <option value="summer">Summer (10 sem.)</option>
+          </select>
+
+          <select
             value={hubFilter}
             onChange={(e) => setHubFilter(e.target.value)}
             className="sq-input max-w-[170px]"
@@ -238,6 +250,15 @@ export const SelectionView: React.FC<SelectionViewProps> = ({
                         </span>
                         <span className="text-[9px] font-semibold uppercase px-1 py-0.2 border border-[#e5e5e5] bg-white text-[#6b7280] shrink-0">
                           {(offer.ats_platform || 'direct').toUpperCase()}
+                        </span>
+                        <span
+                          className={`text-[8.5px] font-bold uppercase px-1 py-0.2 border shrink-0 ${
+                            offer.programme_type === 'summer'
+                              ? 'bg-[#1f5fbf]/10 text-[#1f5fbf] border-[#1f5fbf]/30'
+                              : 'bg-[#fafafa] text-[#4b5563] border-[#e5e5e5]'
+                          }`}
+                        >
+                          {offer.programme_type === 'summer' ? 'SUMMER' : offer.programme_type === 'spring' ? 'SPRING' : 'OFF-CYCLE'}
                         </span>
                         {offer.is_applied && (
                           <span className="text-[9px] font-bold uppercase px-1 py-0.2 bg-[#1f5fbf]/10 text-[#1f5fbf] border border-[#1f5fbf]/30 shrink-0">

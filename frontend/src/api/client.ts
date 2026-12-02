@@ -19,6 +19,7 @@ import type {
   EducationalResource,
   DigestResponse,
   SuggestedBoutique,
+  SummerSpringPortal,
 } from '../types';
 
 const API_BASE = '/api';
@@ -446,6 +447,12 @@ export const api = {
       body: JSON.stringify({ offer_ids: offerIds, replace }),
     });
     if (!res.ok) throw new Error('Erreur lors de la mise à jour de la sélection');
+    return res.json();
+  },
+
+  async getSummerSpringPortals(): Promise<SummerSpringPortal[]> {
+    const res = await fetch(`${API_BASE}/summer-spring/portals`);
+    if (!res.ok) throw new Error('Erreur lors du chargement des portails Summer & Spring');
     return res.json();
   },
 };

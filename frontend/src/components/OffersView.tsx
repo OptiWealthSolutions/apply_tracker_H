@@ -117,6 +117,7 @@ export const OffersView: React.FC<OffersViewProps> = ({
   const [noLoginOnly, setNoLoginOnly] = useState(false);
   const [startPeriodFilter, setStartPeriodFilter] = useState('all');
   const [excludePureQuant, setExcludePureQuant] = useState(true);
+  const [includeSummerSpring, setIncludeSummerSpring] = useState(false);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [hideApplied, setHideApplied] = useState(false);
   const [sortBy, setSortBy] = useState<'qwen' | 'date'>('qwen');
@@ -182,6 +183,7 @@ export const OffersView: React.FC<OffersViewProps> = ({
       const plat = (o.ats_platform || 'direct').toLowerCase();
       if (onlyFavorites && !o.is_favorite) return false;
       if (hideApplied && o.is_applied) return false;
+      if (!includeSummerSpring && (o.programme_type === 'summer' || o.programme_type === 'spring')) return false;
       if (deskFilter !== 'all' && o.desk !== deskFilter) return false;
       if (locationFilter !== 'all' && o.location !== locationFilter) return false;
       if (atsFilter !== 'all' && plat !== atsFilter) return false;
@@ -194,9 +196,7 @@ export const OffersView: React.FC<OffersViewProps> = ({
         const sd = (o.start_date || '').toLowerCase();
         const hay = `${sd} ${o.title} ${o.description || ''}`.toLowerCase();
         if (startPeriodFilter === 'juin_2027') {
-          if (!['juin 2027', 'june 2027', 'summer 2027', 'été 2027', 'juillet 2027', 'july 2027'].some((k) => hay.includes(k))) return false;
-        } else if (startPeriodFilter === 'janvier_2027') {
-          if (!['janvier 2027', 'january 2027', 'hiver 2027', 'winter 2027'].some((k) => hay.includes(k))) return false;
+          if (!['mai 2027', 'may 2027', 'juin 2027', 'june 2027', 'summer 2027', 'été 2027', 'juillet 2027', 'july 2027'].some((k) => hay.includes(k))) return false;
         } else if (startPeriodFilter === 'septembre_2027') {
           if (!['septembre 2027', 'september 2027', 'automne 2027'].some((k) => hay.includes(k))) return false;
         } else if (startPeriodFilter === 'flexible') {
@@ -216,7 +216,7 @@ export const OffersView: React.FC<OffersViewProps> = ({
       }
       return (b.qwen_score || 0) - (a.qwen_score || 0) || b.id - a.id;
     });
-  }, [offers, searchQuery, deskFilter, locationFilter, atsFilter, noLoginOnly, startPeriodFilter, excludePureQuant, onlyFavorites, hideApplied, sortBy]);
+  }, [offers, searchQuery, deskFilter, locationFilter, atsFilter, noLoginOnly, startPeriodFilter, excludePureQuant, includeSummerSpring, onlyFavorites, hideApplied, sortBy]);
 
   const handleBankSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -390,11 +390,10 @@ export const OffersView: React.FC<OffersViewProps> = ({
               <select
                 value={startPeriodFilter}
                 onChange={(e) => setStartPeriodFilter(e.target.value)}
-                className="sq-input min-w-[140px]"
+                className="sq-input min-w-[165px]"
               >
-                <option value="all">DÉBUT : TOUS</option>
-                <option value="juin_2027">JUIN / ÉTÉ 2027</option>
-                <option value="janvier_2027">JANVIER 2027</option>
+                <option value="all">DÉBUT : MAI/JUIN 2027+</option>
+                <option value="juin_2027">MAI / JUIN / ÉTÉ 2027</option>
                 <option value="septembre_2027">SEPTEMBRE 2027</option>
                 <option value="flexible">FLEXIBLE</option>
               </select>
@@ -449,6 +448,14 @@ export const OffersView: React.FC<OffersViewProps> = ({
                   className={`sq-btn py-1 px-2.5 ${excludePureQuant ? 'sq-btn-primary' : ''}`}
                 >
                   {excludePureQuant ? 'SANS QUANT PUR / INGÉ' : 'AVEC QUANT PUR'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIncludeSummerSpring(!includeSummerSpring)}
+                  className={`sq-btn py-1 px-2.5 ${includeSummerSpring ? 'sq-btn-primary' : ''}`}
+                  title="Les programmes Summer & Spring ont leur propre onglet dédié ; cliquer pour les afficher aussi ici"
+                >
+                  {includeSummerSpring ? 'INCLUANT SUMMER / SPRING' : 'OFF-CYCLE 6M UNIQUEMENT'}
                 </button>
                 <button
                   onClick={() => setOnlyFavorites(!onlyFavorites)}

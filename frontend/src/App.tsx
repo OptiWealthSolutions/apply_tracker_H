@@ -3,6 +3,7 @@ import { Header } from './components/Header';
 import { DailyDigestView } from './components/DailyDigestView';
 import { SelectionView } from './components/SelectionView';
 import { OffersView } from './components/OffersView';
+import { SummerSpringView } from './components/SummerSpringView';
 import { SuggestionsView } from './components/SuggestionsView';
 import { ApplicationTracker } from './components/ApplicationTracker';
 import { PrepAndCvView } from './components/PrepAndCvView';
@@ -391,6 +392,7 @@ export function App() {
   ).length;
 
   const selectionCount = offers.filter((o) => o.is_favorite).length;
+  const summerSpringCount = offers.filter((o) => o.programme_type === 'summer' || o.programme_type === 'spring').length;
 
   return (
     <div className="min-h-screen bg-white text-[#111818] flex flex-col">
@@ -398,6 +400,7 @@ export function App() {
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         selectionCount={selectionCount}
+        summerSpringCount={summerSpringCount}
         applicationsCount={applications.length}
         followUpAlertCount={followUpAlertCount}
         onSyncRealOffers={handleSyncRealOffers}
@@ -493,6 +496,19 @@ export function App() {
             }}
             isScraping={isScraping}
             isSyncing={isSyncing}
+          />
+        )}
+
+        {currentTab === 'summer_spring' && (
+          <SummerSpringView
+            offers={offers}
+            onAddToTracker={(offer) => createAppFromOffer(offer, 'applied')}
+            onDirectApply={handleDirectApplyFromOffer}
+            onToggleFavorite={handleToggleFavorite}
+            onOpenOfferPrep={(offer) => {
+              setPrepTargetOffer(offer);
+              setIsOfferPrepOpen(true);
+            }}
           />
         )}
 

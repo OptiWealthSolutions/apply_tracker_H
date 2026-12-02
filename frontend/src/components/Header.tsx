@@ -4,6 +4,7 @@ interface HeaderProps {
   currentTab: string;
   setCurrentTab: (tab: string) => void;
   selectionCount: number;
+  summerSpringCount: number;
   applicationsCount: number;
   followUpAlertCount: number;
   onSyncRealOffers: () => void;
@@ -18,6 +19,7 @@ const NAV_TABS = [
   { id: 'digest', label: 'Digest' },
   { id: 'selection', label: 'Selection' },
   { id: 'offers', label: 'Offres' },
+  { id: 'summer_spring', label: 'Summer & Spring' },
   { id: 'suggestions', label: 'Suggestions' },
   { id: 'tracker', label: 'Tracker' },
   { id: 'prep', label: 'Prep & CV' },
@@ -29,6 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   currentTab,
   setCurrentTab,
   selectionCount,
+  summerSpringCount,
   applicationsCount,
   followUpAlertCount,
   onSyncRealOffers,
@@ -71,6 +74,9 @@ export const Header: React.FC<HeaderProps> = ({
             {tab.label}
             {tab.id === 'selection' && selectionCount > 0 && (
               <span className="ml-1.5 text-[11px] tabular-nums text-[#1f5fbf] font-semibold">{selectionCount}</span>
+            )}
+            {tab.id === 'summer_spring' && summerSpringCount > 0 && (
+              <span className="ml-1.5 text-[11px] tabular-nums text-[#a1a1a6]">{summerSpringCount}</span>
             )}
             {tab.id === 'tracker' && <span className="ml-1.5 text-[11px] tabular-nums text-[#a1a1a6]">{applicationsCount}</span>}
             {tab.id === 'tracker' && followUpAlertCount > 0 && (
