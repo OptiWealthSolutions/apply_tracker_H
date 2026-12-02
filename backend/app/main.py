@@ -596,13 +596,20 @@ def enforce_may_2027_dates(
             retagged += 1
         else:
             sd, ed, dur = extract_internship_dates(o.title or "", o.description or "", o.contract_type or "")
-            # Update if previously misclassified as Juin 2027 / Flexible / None when text reveals an earlier date
+            if dur != o.duration_months and dur in ("6 mois", "10 semaines", "1-2 semaines"):
+                o.duration_months = dur
+            # Update if previously misclassified as Juin 2027 / Flexible / None / Immédiat when text reveals better date
             if sd != "Flexible / Non précisée" and o.start_date in (None, "", "Flexible / Non précisée", "Juin 2027"):
                 if o.start_date != sd:
                     o.start_date = sd
                     o.end_date = ed
                     o.duration_months = dur
                     retagged += 1
+            elif o.start_date == "Immédiat / Dès que possible" and sd != "Immédiat / Dès que possible":
+                o.start_date = sd
+                o.end_date = ed
+                o.duration_months = dur
+                retagged += 1
 
         if not _is_offer_eligible_may_2027(o) or (extra_early_updates and o.id in extra_early_updates):
             if not o.is_dismissed or o.is_favorite:

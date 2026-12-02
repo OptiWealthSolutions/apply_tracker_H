@@ -44,22 +44,21 @@ def extract_internship_dates(title: str, text: str = "", contract_type: str = ""
     """
     combined = f"{title} {text}".lower()
 
-    # 1. Check Duration first
+    # 1. Check Duration first (explicit 6 mois / PFE takes precedence over generic 'summer' mentions in body)
     duration = "6 mois"
-    if any(k in combined for k in ["spring week", "spring insight", "insight week", "spring program"]):
+    dur_match = re.search(r'(?:durée(?:\s+du\s+contrat)?|duration|pour une durée de)\s*[:\-]?\s*(\d+)\s*(mois|months|semaines|weeks)', combined)
+    if dur_match:
+        val, unit = dur_match.group(1), dur_match.group(2)
+        if "semaine" in unit or "week" in unit:
+            duration = f"{val} semaines"
+        else:
+            duration = f"{val} mois"
+    elif any(k in combined for k in ["spring week", "spring insight", "insight week", "spring program"]):
         duration = "1-2 semaines"
-    elif any(k in combined for k in ["summer internship", "summer analyst", "summer 202", "10 weeks", "10-week", "10 semaines", "8-10 weeks"]):
+    elif any(k in title.lower() for k in ["summer", "été"]) or any(k in combined for k in ["10 weeks", "10-week", "10 semaines", "8-10 weeks"]):
         duration = "10 semaines"
     elif any(k in combined for k in ["pfe", "fin d'études", "fin d'etudes", "4-6 mois", "4 à 6 mois"]):
         duration = "4-6 mois"
-    else:
-        dur_match = re.search(r'(?:durée|duration|pour une durée de)\s*[:\-]?\s*(\d+)\s*(mois|months|semaines|weeks)', combined)
-        if dur_match:
-            val, unit = dur_match.group(1), dur_match.group(2)
-            if "semaine" in unit or "week" in unit:
-                duration = f"{val} semaines"
-            else:
-                duration = f"{val} mois"
 
     # 2. Check explicitly stated month and year in title or text
     # Case: Summer 2027 / Summer Internship (only if not explicitly off-cycle 6 months)
@@ -145,8 +144,8 @@ def extract_internship_dates(title: str, text: str = "", contract_type: str = ""
             return "Juin 2027", "Décembre 2027", duration
         return "Juin 2027", "Décembre 2027", duration
 
-    # 4. Immediate / ASAP / Dès que possible
-    if any(k in combined for k in ["dès que possible", "asap", "immédiat", "immediate", "dès maintenant"]):
+    # 4. Immediate / ASAP / Dès que possible (only start-date context, never 'immediate responsibility')
+    if any(k in combined for k in ["dès que possible", "asap", "immédiatement", "prise de fonction immédiate", "immediate start", "starting immediately", "dès maintenant"]):
         return "Immédiat / Dès que possible", "6 mois après démarrage", duration
 
     # 5. If no explicit date found, mark clearly as Flexible rather than assuming June 2027
@@ -166,7 +165,7 @@ def classify_programme_type(
       - 'offcycle': 6-month Off-Cycle / Stage Césure / Industrial Placement (12m) / Flexible
     """
     t = (title or "").lower()
-    d = (description or "")[:600].lower()
+    d = (description or "")[:900].lower()
     ct = (contract_type or "").lower()
     dur = (duration_months or "").lower()
 
@@ -176,6 +175,8 @@ def classify_programme_type(
         return "spring"
 
     if "off-cycle" in t or "off cycle" in t or "industrial placement" in t or "12 months" in t or "6 months" in t or "6 mois" in t:
+        return "offcycle"
+    if "summer" not in t and ("6 mois" in d or "6 months" in d):
         return "offcycle"
     if "summer" in t or "summer analyst" in ct or "10 semaines" in dur or "10 weeks" in d or "8-10 weeks" in d:
         return "summer"
