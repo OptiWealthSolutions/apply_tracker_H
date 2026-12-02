@@ -3,6 +3,7 @@ import React from 'react';
 interface HeaderProps {
   currentTab: string;
   setCurrentTab: (tab: string) => void;
+  selectionCount: number;
   applicationsCount: number;
   followUpAlertCount: number;
   onSyncRealOffers: () => void;
@@ -15,6 +16,7 @@ interface HeaderProps {
 
 const NAV_TABS = [
   { id: 'digest', label: 'Digest' },
+  { id: 'selection', label: 'Selection' },
   { id: 'offers', label: 'Offres' },
   { id: 'suggestions', label: 'Suggestions' },
   { id: 'tracker', label: 'Tracker' },
@@ -26,6 +28,7 @@ const NAV_TABS = [
 export const Header: React.FC<HeaderProps> = ({
   currentTab,
   setCurrentTab,
+  selectionCount,
   applicationsCount,
   followUpAlertCount,
   onSyncRealOffers,
@@ -66,6 +69,9 @@ export const Header: React.FC<HeaderProps> = ({
             className={`ho-tab ${currentTab === tab.id ? 'active' : ''}`}
           >
             {tab.label}
+            {tab.id === 'selection' && selectionCount > 0 && (
+              <span className="ml-1.5 text-[11px] tabular-nums text-[#1f5fbf] font-semibold">{selectionCount}</span>
+            )}
             {tab.id === 'tracker' && <span className="ml-1.5 text-[11px] tabular-nums text-[#a1a1a6]">{applicationsCount}</span>}
             {tab.id === 'tracker' && followUpAlertCount > 0 && (
               <span className="ho-badge warn ml-1.5" title="relances dues">{followUpAlertCount} relance{followUpAlertCount > 1 ? 's' : ''}</span>

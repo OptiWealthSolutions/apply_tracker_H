@@ -146,7 +146,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
             <span>SUGGESTIONS · BOUTIQUES, MAILS &amp; DÉCIDEURS ({items.length} CIBLES)</span>
           </div>
           <p className="text-[11px] text-[#6b7280] mt-0.5">
-            Wealth Management, Asset Management, Macro Hedge Funds &amp; Market Makers (sans Corporate Finance) avec extraction des emails clés, profils LinkedIn dirigeants/RH et modèles sans localhost.
+            Wealth Management, Asset Management, Macro Hedge Funds, Brokers (IDB &amp; Exécution) &amp; Market Makers (sans Corporate Finance) avec extraction des emails clés, profils LinkedIn dirigeants/RH et modèles sans localhost.
           </p>
         </div>
 

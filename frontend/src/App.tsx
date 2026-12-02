@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Header } from './components/Header';
 import { DailyDigestView } from './components/DailyDigestView';
+import { SelectionView } from './components/SelectionView';
 import { OffersView } from './components/OffersView';
 import { SuggestionsView } from './components/SuggestionsView';
 import { ApplicationTracker } from './components/ApplicationTracker';
@@ -389,11 +390,14 @@ export function App() {
       (a.follow_up_date && a.status === 'applied' && new Date(a.follow_up_date) <= new Date())
   ).length;
 
+  const selectionCount = offers.filter((o) => o.is_favorite).length;
+
   return (
     <div className="min-h-screen bg-white text-[#111818] flex flex-col">
       <Header
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
+        selectionCount={selectionCount}
         applicationsCount={applications.length}
         followUpAlertCount={followUpAlertCount}
         onSyncRealOffers={handleSyncRealOffers}
@@ -447,6 +451,20 @@ export function App() {
             onToggleFavorite={handleToggleFavorite}
             onOpenOffersTab={() => setCurrentTab('offers')}
             onOpenTrackerTab={() => setCurrentTab('tracker')}
+          />
+        )}
+
+        {currentTab === 'selection' && (
+          <SelectionView
+            offers={offers}
+            onAddToTracker={(offer) => createAppFromOffer(offer, 'applied')}
+            onDirectApply={handleDirectApplyFromOffer}
+            onToggleFavorite={handleToggleFavorite}
+            onOpenOfferPrep={(offer) => {
+              setPrepTargetOffer(offer);
+              setIsOfferPrepOpen(true);
+            }}
+            onOpenOffersTab={() => setCurrentTab('offers')}
           />
         )}
 

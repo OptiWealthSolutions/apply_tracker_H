@@ -432,6 +432,22 @@ export const api = {
     if (!res.ok) throw new Error('Erreur lors du scraping des contacts et liens LinkedIn');
     return res.json();
   },
+
+  getOfferWebPreviewUrl(offerId: number, refresh: boolean = false): string {
+    return refresh
+      ? `${API_BASE}/offers/${offerId}/web-preview?refresh=true`
+      : `${API_BASE}/offers/${offerId}/web-preview`;
+  },
+
+  async setSelection(offerIds: number[], replace: boolean = false): Promise<{ status: string; updated_ids: number[]; total_selected: number }> {
+    const res = await fetch(`${API_BASE}/selection/set`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ offer_ids: offerIds, replace }),
+    });
+    if (!res.ok) throw new Error('Erreur lors de la mise à jour de la sélection');
+    return res.json();
+  },
 };
 
 

@@ -589,7 +589,7 @@ export const DailyDigestView: React.FC<DailyDigestViewProps> = ({
                             className={`sq-btn py-1 px-1.5 text-[10px] ${
                               offer.is_favorite ? 'bg-black text-white border-black' : ''
                             }`}
-                            title="Favori (entraîne Ridge)"
+                            title="Ajouter / Retirer de la Sélection (entraîne Ridge)"
                           >
                             <Bookmark className="w-3 h-3" />
                           </button>

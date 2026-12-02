@@ -2,15 +2,20 @@ import os
 import json
 import csv
 import io
+import html as html_lib
+import ipaddress
+import time
 import asyncio
 import urllib.parse
 from pathlib import Path
 from datetime import datetime
 from typing import List, Optional
-from fastapi import FastAPI, Depends, HTTPException, Query, status, Response, UploadFile, File
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi import FastAPI, Depends, HTTPException, Query, Body, status, Response, UploadFile, File
+from fastapi.responses import StreamingResponse, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from bs4 import BeautifulSoup
+from curl_cffi.requests import AsyncSession as CurlAsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
@@ -585,6 +590,197 @@ def toggle_offer_favorite(offer_id: int, db: Session = Depends(get_db)):
     offer.is_favorite = not offer.is_favorite
     db.commit()
     return {"id": offer.id, "is_favorite": offer.is_favorite}
+
+
+@app.post("/api/selection/set")
+def set_selection_offers(
+    offer_ids: List[int] = Body(..., embed=True),
+    replace: bool = Body(False, embed=True),
+    db: Session = Depends(get_db),
+):
+    """Marks a curated list of offer IDs as selected (is_favorite=True) for the Selection tab."""
+    if replace:
+        db.query(JobOffer).filter(JobOffer.is_favorite == True).update({"is_favorite": False})
+    if offer_ids:
+        db.query(JobOffer).filter(JobOffer.id.in_(offer_ids)).update(
+            {"is_favorite": True}, synchronize_session=False
+        )
+    db.commit()
+    total_selected = db.query(JobOffer).filter(JobOffer.is_favorite == True, JobOffer.is_dismissed == False).count()
+    return {"status": "ok", "updated_ids": offer_ids, "total_selected": total_selected}
+
+
+_WEB_PREVIEW_CACHE: dict[tuple[int, str], tuple[float, str]] = {}
+_WEB_PREVIEW_TTL_SEC = 900.0
+
+
+def _is_safe_public_url(raw_url: str) -> bool:
+    """Blocks non-HTTP schemes and private/loopback hosts to prevent SSRF."""
+    try:
+        parsed = urllib.parse.urlparse(raw_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return False
+        host = (parsed.hostname or "").lower()
+        if not host or host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.endswith(".local"):
+            return False
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                return False
+        except ValueError:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def _build_offer_fallback_html(offer: JobOffer, reason: str) -> str:
+    """Renders a clean Horacle-styled preview when a portal blocks bot scraping or uses a JS-only SPA."""
+    esc = html_lib.escape
+    safe_url = offer.url if (offer.url and offer.url.startswith(("http://", "https://"))) else ""
+    desc_paras = "".join(
+        f"<p>{esc(line)}</p>"
+        for line in (offer.description or "").splitlines()
+        if line.strip()
+    ) or "<p>Aucune description détaillée extraite.</p>"
+    req_block = (
+        f'<div class="section"><h3>Profil &amp; Prérequis</h3><p>{esc(offer.requirements)}</p></div>'
+        if offer.requirements
+        else ""
+    )
+    score_txt = f"{offer.qwen_score:.1f} / 100" if offer.qwen_score is not None else "—"
+    open_btn = (
+        f'<a class="btn" href="{esc(safe_url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page originale ↗</a>'
+        if safe_url
+        else ""
+    )
+    return f"""<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>{esc(offer.company)} — {esc(offer.title)}</title>
+<style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; padding: 24px 28px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111818; background: #ffffff; font-size: 13px; line-height: 1.6; }}
+  .notice {{ background: #fafafa; border: 1px solid #e5e5e5; border-left: 3px solid #1f5fbf; padding: 10px 14px; font-size: 11.5px; color: #4b5563; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }}
+  .meta {{ font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: #6b7280; font-weight: 600; margin-bottom: 6px; }}
+  h1 {{ font-size: 20px; margin: 0 0 12px 0; line-height: 1.3; font-weight: 700; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0 22px 0; padding: 12px; background: #fafafa; border: 1px solid #e5e5e5; }}
+  .kpi-lbl {{ font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280; font-weight: 700; }}
+  .kpi-val {{ font-size: 12.5px; font-weight: 600; color: #111818; margin-top: 2px; }}
+  .section {{ margin-top: 18px; padding-top: 14px; border-top: 1px solid #e5e5e5; }}
+  h3 {{ font-size: 11px; text-transform: uppercase; letter-spacing: 0.14em; color: #6b7280; margin: 0 0 8px 0; }}
+  p {{ margin: 0 0 8px 0; color: #1f2937; }}
+  .btn {{ display: inline-block; background: #000000; color: #ffffff; text-decoration: none; padding: 6px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }}
+  .btn:hover {{ background: #1f5fbf; }}
+</style>
+</head>
+<body>
+  <div class="notice">
+    <span>Aperçu web direct indisponible ({esc(reason)}) — affichage du contenu extrait de l'offre.</span>
+    {open_btn}
+  </div>
+  <div class="meta">{esc(offer.company)} · {esc((offer.ats_platform or 'direct').upper())}</div>
+  <h1>{esc(offer.title)}</h1>
+  <div class="kpis">
+    <div><div class="kpi-lbl">Lieu</div><div class="kpi-val">{esc(offer.location or '—')}</div></div>
+    <div><div class="kpi-lbl">Desk</div><div class="kpi-val">{esc(offer.desk or '—')}</div></div>
+    <div><div class="kpi-lbl">Début</div><div class="kpi-val">{esc(offer.start_date or 'Flexible')}</div></div>
+    <div><div class="kpi-lbl">Contrat</div><div class="kpi-val">{esc(offer.contract_type or 'Stage')}</div></div>
+    <div><div class="kpi-lbl">Score Qwen3</div><div class="kpi-val">{esc(score_txt)}</div></div>
+  </div>
+  <div class="section">
+    <h3>Description de la page</h3>
+    {desc_paras}
+  </div>
+  {req_block}
+</body>
+</html>"""
+
+
+@app.get("/api/offers/{offer_id}/web-preview", response_class=HTMLResponse)
+async def get_offer_web_preview(
+    offer_id: int,
+    refresh: bool = Query(False),
+    db: Session = Depends(get_db),
+):
+    """
+    Fetches and sanitizes the live job posting web page for inline iframe preview
+    (bypassing X-Frame-Options/CSP frame-ancestors while stripping scripts).
+    Falls back gracefully to a styled extracted preview when the portal blocks bots or uses a JS-only SPA.
+    """
+    offer = db.query(JobOffer).filter(JobOffer.id == offer_id).first()
+    if not offer:
+        raise HTTPException(status_code=404, detail="Offre introuvable")
+
+    url = (offer.url or "").strip()
+    if not url or not _is_safe_public_url(url):
+        return HTMLResponse(content=_build_offer_fallback_html(offer, "URL absente ou non publique"), status_code=200)
+
+    cache_key = (offer_id, url)
+    now = time.time()
+    if not refresh and cache_key in _WEB_PREVIEW_CACHE:
+        ts, cached_html = _WEB_PREVIEW_CACHE[cache_key]
+        if now - ts < _WEB_PREVIEW_TTL_SEC:
+            return HTMLResponse(content=cached_html, status_code=200)
+
+    try:
+        async with CurlAsyncSession(impersonate="chrome120") as session:
+            resp = await session.get(url, timeout=10, allow_redirects=True)
+        final_url = str(resp.url) if getattr(resp, "url", None) else url
+        if resp.status_code != 200:
+            fallback = _build_offer_fallback_html(offer, f"HTTP {resp.status_code} sur le portail")
+            return HTMLResponse(content=fallback, status_code=200)
+
+        raw_html = resp.text or ""
+        soup = BeautifulSoup(raw_html, "html.parser")
+        for tag in soup.find_all(["script", "noscript"]):
+            tag.decompose()
+        for meta in soup.find_all("meta"):
+            http_eq = (meta.get("http-equiv") or "").lower()
+            if http_eq in ("content-security-policy", "x-frame-options", "refresh"):
+                meta.decompose()
+
+        visible_text = soup.get_text(" ", strip=True)
+        low_text = visible_text.lower()
+        blocked_markers = (
+            "enable javascript and cookies to continue",
+            "just a moment...",
+            "attention required! | cloudflare",
+            "please verify you are a human",
+            "sign in to view",
+        )
+        if len(visible_text) < 450 or any(m in low_text for m in blocked_markers):
+            reason = "portail dynamique JS / SPA" if len(visible_text) < 450 else "protection anti-bot / authentification"
+            fallback = _build_offer_fallback_html(offer, reason)
+            return HTMLResponse(content=fallback, status_code=200)
+
+        head = soup.head
+        if not head:
+            head = soup.new_tag("head")
+            if soup.html:
+                soup.html.insert(0, head)
+            else:
+                soup.insert(0, head)
+
+        base_tag = soup.new_tag("base", href=final_url, target="_blank")
+        head.insert(0, base_tag)
+
+        style_tag = soup.new_tag("style")
+        style_tag.string = (
+            "#onetrust-consent-sdk, .onetrust-pc-dark-filter, #CybotCookiebotDialog, "
+            ".cookie-consent-overlay, .artdeco-modal-overlay, [class*='cookie-banner'], "
+            "[id*='cookie-banner'], [class*='CookieConsent'] { display: none !important; } "
+            "html, body { overflow: auto !important; }"
+        )
+        head.append(style_tag)
+
+        cleaned_html = str(soup)
+        _WEB_PREVIEW_CACHE[cache_key] = (now, cleaned_html)
+        return HTMLResponse(content=cleaned_html, status_code=200)
+    except Exception as exc:
+        fallback = _build_offer_fallback_html(offer, f"erreur réseau : {type(exc).__name__}")
+        return HTMLResponse(content=fallback, status_code=200)
 
 
 @app.post("/api/offers/{offer_id}/dismiss")

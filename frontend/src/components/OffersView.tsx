@@ -636,7 +636,7 @@ export const OffersView: React.FC<OffersViewProps> = ({
                             className={`sq-btn py-1 px-1.5 text-[10px] ${
                               offer.is_favorite ? 'bg-black text-white border-black' : ''
                             }`}
-                            title="Favori"
+                            title="Ajouter / Retirer de la Sélection"
                           >
                             <Bookmark className="w-3 h-3" />
                           </button>
