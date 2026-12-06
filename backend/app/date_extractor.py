@@ -1,3 +1,4 @@
+import functools
 import re
 from typing import Tuple, Optional
 
@@ -152,6 +153,7 @@ def extract_internship_dates(title: str, text: str = "", contract_type: str = ""
     return "Flexible / Non précisée", "6 mois", duration
 
 
+@functools.lru_cache(maxsize=8192)
 def classify_programme_type(
     title: str,
     description: str = "",
@@ -183,6 +185,7 @@ def classify_programme_type(
     return "offcycle"
 
 
+@functools.lru_cache(maxsize=8192)
 def is_before_may_2027(
     start_date: Optional[str],
     title: str = "",

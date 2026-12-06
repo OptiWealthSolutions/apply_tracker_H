@@ -7,13 +7,19 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 
-DB_PATH = os.path.join(DATA_DIR, "market_finance_tracker.db")
+# APPLY_TRACKER_DB_PATH lets benchmarks/tests run against a copy of the base.
+DB_PATH = os.environ.get("APPLY_TRACKER_DB_PATH") or os.path.join(DATA_DIR, "market_finance_tracker.db")
 SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"check_same_thread": False}
 )
+
+# Any write through this engine invalidates the read caches (see response_cache.py).
+from .response_cache import install_write_listeners  # noqa: E402
+
+install_write_listeners(engine)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

@@ -69,6 +69,8 @@ from .firm_expectations_and_resources import (
     EducationalResource,
 )
 from .seed_data import seed_database
+from .response_cache import ResponseCache
+from pydantic import TypeAdapter
 
 # Create DB schema tables & safely migrate new columns
 Base.metadata.create_all(bind=engine)
@@ -227,9 +229,19 @@ async def sync_real_jobs_endpoint(db: Session = Depends(get_db)):
     verified_jobs = await sync_and_verify_real_jobs(target_min_offers=150)
 
     new_added = 0
+    # One query for every URL instead of one SELECT per scraped offer.
+    urls = list({item["url"] for item in verified_jobs if item.get("url")})
+    existing_by_url: dict = {}
+    for i in range(0, len(urls), 500):
+        for row in (
+            db.query(JobOffer)
+            .filter(JobOffer.url.in_(urls[i : i + 500]))
+            .order_by(JobOffer.id)
+        ):
+            existing_by_url.setdefault(row.url, row)  # same row .first() would return
     for item in verified_jobs:
         item.pop("hard_flags_list", None)
-        existing = db.query(JobOffer).filter(JobOffer.url == item["url"]).first()
+        existing = existing_by_url.get(item["url"])
         if not existing:
             new_offer = JobOffer(**item)
             db.add(new_offer)
@@ -350,6 +362,13 @@ def _is_offer_eligible_may_2027(o: JobOffer) -> bool:
 # ==========================================================
 # DAILY DIGEST & QWEN3 + RIDGE ENGINE ENDPOINTS
 # ==========================================================
+# Digest: freshness is counted in days from "now", keep the TTL short.
+_digest_cache = ResponseCache(ttl_seconds=60)
+# Offers listing has no clock dependency: only writes (or other processes) change it.
+_offers_cache = ResponseCache(ttl_seconds=300)
+_offers_list_adapter = TypeAdapter(List[JobOfferResponse])
+
+
 @app.get("/api/digest", response_model=DigestResponse)
 def get_daily_digest(
     window_days: int = Query(7, ge=1, le=90),
@@ -359,6 +378,23 @@ def get_daily_digest(
     no_login_only: bool = Query(False),
     db: Session = Depends(get_db)
 ):
+    key = (window_days, start_period, exclude_pure_quant, ats_platform, no_login_only)
+    cached = _digest_cache.get_or_compute(
+        key,
+        lambda: _compute_daily_digest(window_days, start_period, exclude_pure_quant, ats_platform, no_login_only, db),
+    )
+    # generated_at stays a real timestamp even when the body comes from cache.
+    return cached.model_copy(update={"generated_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M")})
+
+
+def _compute_daily_digest(
+    window_days: int,
+    start_period: str,
+    exclude_pure_quant: bool,
+    ats_platform: str,
+    no_login_only: bool,
+    db: Session,
+) -> DigestResponse:
     """
     Personal Home Page Daily Digest:
     - Strictly filters out unavailable/expired/dismissed offers
@@ -535,6 +571,22 @@ def get_job_offers(
     limit: int = 1000,
     db: Session = Depends(get_db)
 ):
+    key = (query, desk, location, company, start_period, duration, ats_platform,
+           programme_type, no_login_only, only_favorites, only_verified, limit)
+
+    def compute() -> bytes:
+        items = _list_job_offers(query, desk, location, company, start_period, duration,
+                                 ats_platform, programme_type, no_login_only, only_favorites, limit, db)
+        # Same bytes FastAPI would produce for response_model=List[JobOfferResponse].
+        return _offers_list_adapter.dump_json(items, by_alias=True)
+
+    return Response(content=_offers_cache.get_or_compute(key, compute), media_type="application/json")
+
+
+def _list_job_offers(
+    query, desk, location, company, start_period, duration, ats_platform,
+    programme_type, no_login_only, only_favorites, limit, db: Session,
+) -> List[JobOfferResponse]:
     q = _active_offers_query(db)
     if query:
         filter_str = f"%{query}%"

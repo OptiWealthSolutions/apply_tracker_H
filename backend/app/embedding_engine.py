@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 import numpy as np
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from .deep_page_validator import detect_ats_platform, detect_hard_constraints, is_offer_text_expired
 from .ats_poller import is_pure_quant_or_eng
@@ -112,6 +112,23 @@ TARGET_INTERN_ANCHOR = (
 SENIOR_BLOCKER_ANCHOR = (
     "Experienced hire minimum 5 years experience senior director VP team lead full-time permanent only"
 )
+
+
+def _commit_keep_loaded(db: Session) -> None:
+    """Commit without expiring the loaded rows.
+
+    A plain commit expires every JobOffer in the session, and the caller then
+    reloads each one with its own SELECT (N+1: ~370 queries per /api/digest).
+    The values we just wrote are the ones in memory, so nothing needs reloading.
+    """
+    prev = db.expire_on_commit
+    db.expire_on_commit = False
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.expire_on_commit = prev
 
 
 def l2_normalize(vectors: np.ndarray) -> np.ndarray:
@@ -242,6 +259,7 @@ class OllamaQwen3Engine:
     def get_profile_text(self, profile: Optional[UserProfile], db: Session) -> str:
         cv = (
             db.query(CVDocument)
+            .options(defer(CVDocument.file_bytes))  # PDF blob not needed for the text
             .filter(CVDocument.is_active == True)
             .order_by(CVDocument.uploaded_at.desc())
             .first()
@@ -318,10 +336,7 @@ class OllamaQwen3Engine:
                     offer.embedding_hash = h
                     offer.embedding_blob = _serialize_vec(vec)
                     result[offer.id] = vec
-                try:
-                    db.commit()
-                except Exception:
-                    db.rollback()
+                _commit_keep_loaded(db)
 
         return result
 
@@ -582,6 +597,7 @@ class OllamaQwen3Engine:
         preds = ridge.predict(X, clip_range=(0.0, 98.5))
 
         scored: Dict[int, Dict[str, Any]] = {}
+        any_changed = False
         for idx, o in enumerate(valid_offers):
             score_val = round(float(preds[idx]), 1)
             reasons, flags, cv_sim, theme = meta_rows[idx]
@@ -593,15 +609,17 @@ class OllamaQwen3Engine:
                 "best_theme": theme,
             }
             if persist_scores:
-                o.qwen_score = score_val
-                o.qwen_reasons = json.dumps(reasons, ensure_ascii=False)
-                o.hard_flags = json.dumps(flags, ensure_ascii=False)
+                # Write only what changed: a GET of the digest no longer rewrites every row.
+                new_reasons = json.dumps(reasons, ensure_ascii=False)
+                new_flags = json.dumps(flags, ensure_ascii=False)
+                if o.qwen_score != score_val or o.qwen_reasons != new_reasons or o.hard_flags != new_flags:
+                    o.qwen_score = score_val
+                    o.qwen_reasons = new_reasons
+                    o.hard_flags = new_flags
+                    any_changed = True
 
-        if persist_scores:
-            try:
-                db.commit()
-            except Exception:
-                db.rollback()
+        if persist_scores and any_changed:
+            _commit_keep_loaded(db)
 
         return {
             "engine_name": f"{EMBED_MODEL} (256d) + Ridge",

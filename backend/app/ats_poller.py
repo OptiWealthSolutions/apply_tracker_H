@@ -9,6 +9,7 @@ Structuring, AM, Risk, Finance Strategy, and flagging Pure Quant/Engineering rol
 from __future__ import annotations
 
 import asyncio
+import functools
 import html
 import re
 from datetime import datetime, timezone
@@ -100,6 +101,7 @@ PURE_QUANT_INGE_PATTERN = re.compile(
 )
 
 
+@functools.lru_cache(maxsize=8192)
 def is_pure_quant_or_eng(title: str, description: str = "") -> bool:
     t = (title or "").lower()
     if PURE_QUANT_INGE_PATTERN.search(t):
