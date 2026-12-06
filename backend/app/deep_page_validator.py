@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import re
 import urllib.parse
 from typing import Tuple, Optional
@@ -200,6 +201,8 @@ def extract_direct_email(text: str) -> Optional[str]:
     return None
 
 
+# Pure text checks run on every offer of every listing request: memoised by content.
+@functools.lru_cache(maxsize=8192)
 def is_offer_text_expired(title: str, description: str = "") -> bool:
     """Fast local check to reject offers whose text/title signals an expired/closed posting."""
     combined = f"{title or ''} {description or ''}".lower()
@@ -212,6 +215,12 @@ def is_offer_text_expired(title: str, description: str = "") -> bool:
 
 
 def detect_hard_constraints(title: str, description: str = "", requirements: str = "") -> list[str]:
+    # Fresh list each call: callers append to it, the cache keeps an immutable tuple.
+    return list(_detect_hard_constraints_cached(title or "", description or "", requirements or ""))
+
+
+@functools.lru_cache(maxsize=8192)
+def _detect_hard_constraints_cached(title: str, description: str, requirements: str) -> tuple:
     """
     Reverse-engineered from sliday/resume-job-matcher & zshah101:
     Detects hard disqualifiers or friction constraints (PhD-only, US clearance, etc.)
@@ -227,7 +236,7 @@ def detect_hard_constraints(title: str, description: str = "", requirements: str
         flags.append("Profil Senior (>3 ans)")
     if re.search(r"\b(graduat(ing|e)\s*in\s*202[45]|class\s*of\s*2025)\b", combined):
         flags.append("Promo 2025 uniquement")
-    return flags
+    return tuple(flags)
 
 
 def clean_tracking_url(raw_url: str) -> str:
