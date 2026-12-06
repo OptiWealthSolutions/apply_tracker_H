@@ -1,17 +1,30 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { Header } from './components/Header';
 import { DailyDigestView } from './components/DailyDigestView';
-import { SelectionView } from './components/SelectionView';
-import { OffersView } from './components/OffersView';
-import { SummerSpringView } from './components/SummerSpringView';
-import { SuggestionsView } from './components/SuggestionsView';
-import { ApplicationTracker } from './components/ApplicationTracker';
-import { PrepAndCvView } from './components/PrepAndCvView';
-import { ProfileAndAnalyticsView } from './components/ProfileAndAnalyticsView';
-import { ApplicationModal } from './components/ApplicationModal';
-import { ApplyActionModal } from './components/ApplyActionModal';
-import { CVModal } from './components/CVModal';
-import { OfferPrepModal } from './components/OfferPrepModal';
+
+// Default tab (digest) stays in the main chunk; the other tabs load on first visit.
+const SelectionView = lazy(() => import('./components/SelectionView').then((m) => ({ default: m.SelectionView })));
+const OffersView = lazy(() => import('./components/OffersView').then((m) => ({ default: m.OffersView })));
+const SummerSpringView = lazy(() => import('./components/SummerSpringView').then((m) => ({ default: m.SummerSpringView })));
+const SuggestionsView = lazy(() => import('./components/SuggestionsView').then((m) => ({ default: m.SuggestionsView })));
+const ApplicationTracker = lazy(() => import('./components/ApplicationTracker').then((m) => ({ default: m.ApplicationTracker })));
+const PrepAndCvView = lazy(() => import('./components/PrepAndCvView').then((m) => ({ default: m.PrepAndCvView })));
+const ProfileAndAnalyticsView = lazy(() =>
+  import('./components/ProfileAndAnalyticsView').then((m) => ({ default: m.ProfileAndAnalyticsView }))
+);
+const ApplicationModal = lazy(() => import('./components/ApplicationModal').then((m) => ({ default: m.ApplicationModal })));
+const ApplyActionModal = lazy(() => import('./components/ApplyActionModal').then((m) => ({ default: m.ApplyActionModal })));
+const CVModal = lazy(() => import('./components/CVModal').then((m) => ({ default: m.CVModal })));
+const OfferPrepModal = lazy(() => import('./components/OfferPrepModal').then((m) => ({ default: m.OfferPrepModal })));
+
+// Modals render nothing while closed: fetch their code on first open, then keep
+// them mounted exactly as before (same state across open/close).
+function LoadOnFirstOpen({ isOpen, children }: { isOpen: boolean; children: ReactNode }) {
+  const [loaded, setLoaded] = useState(isOpen);
+  if (isOpen && !loaded) setLoaded(true);
+  return loaded ? <Suspense fallback={null}>{children}</Suspense> : null;
+}
+import type { ReactNode } from 'react';
 import type {
   Application,
   JobOffer,
@@ -136,7 +149,14 @@ export function App() {
     ]);
   }, [loadDigest, windowDays, loadApplications, loadOffers, loadProfile, loadAnalytics]);
 
+  // Initial load only. handleMasterRefresh changes identity with every digest
+  // filter, which used to re-run this effect and reload everything (850 KB of
+  // offers, applications, profile, analytics + a 2nd digest) on each filter
+  // click; the filter handlers already reload the digest themselves.
+  const didInitialLoad = useRef(false);
   useEffect(() => {
+    if (didInitialLoad.current) return;
+    didInitialLoad.current = true;
     handleMasterRefresh();
   }, [handleMasterRefresh]);
 
@@ -385,14 +405,24 @@ export function App() {
     setIsApplyModalOpen(true);
   };
 
-  const followUpAlertCount = applications.filter(
-    (a) =>
-      a.status === 'follow_up_needed' ||
-      (a.follow_up_date && a.status === 'applied' && new Date(a.follow_up_date) <= new Date())
-  ).length;
+  const followUpAlertCount = useMemo(
+    () =>
+      applications.filter(
+        (a) =>
+          a.status === 'follow_up_needed' ||
+          (a.follow_up_date && a.status === 'applied' && new Date(a.follow_up_date) <= new Date())
+      ).length,
+    [applications]
+  );
 
-  const selectionCount = offers.filter((o) => o.is_favorite && (o.programme_type || 'offcycle') === 'offcycle').length;
-  const summerSpringCount = offers.filter((o) => o.programme_type === 'summer' || o.programme_type === 'spring').length;
+  const selectionCount = useMemo(
+    () => offers.filter((o) => o.is_favorite && (o.programme_type || 'offcycle') === 'offcycle').length,
+    [offers]
+  );
+  const summerSpringCount = useMemo(
+    () => offers.filter((o) => o.programme_type === 'summer' || o.programme_type === 'spring').length,
+    [offers]
+  );
 
   return (
     <div className="min-h-screen bg-white text-[#111818] flex flex-col">
@@ -427,6 +457,7 @@ export function App() {
       )}
 
       <main className="flex-1 w-full px-5 md:px-8 pb-12 pt-5">
+        <Suspense fallback={<div className="py-10 text-center text-[11px] text-[#5b6b6b]">Chargement…</div>}>
         {currentTab === 'digest' && (
           <DailyDigestView
             digest={digest}
@@ -559,35 +590,44 @@ export function App() {
             isRecalibrating={isRecalibrating}
           />
         )}
+        </Suspense>
       </main>
 
       {/* MODALS */}
-      <ApplicationModal
-        isOpen={isAppModalOpen}
-        onClose={() => setIsAppModalOpen(false)}
-        onSave={handleSaveApplication}
-        initialData={editingApplication}
-      />
+      <LoadOnFirstOpen isOpen={isAppModalOpen}>
+        <ApplicationModal
+          isOpen={isAppModalOpen}
+          onClose={() => setIsAppModalOpen(false)}
+          onSave={handleSaveApplication}
+          initialData={editingApplication}
+        />
+      </LoadOnFirstOpen>
 
-      <ApplyActionModal
-        isOpen={isApplyModalOpen}
-        onClose={() => setIsApplyModalOpen(false)}
-        targetOffer={applyTargetOffer}
-        targetApplication={applyTargetApplication}
-        onApplicationCreatedOrUpdated={handleMasterRefresh}
-      />
+      <LoadOnFirstOpen isOpen={isApplyModalOpen}>
+        <ApplyActionModal
+          isOpen={isApplyModalOpen}
+          onClose={() => setIsApplyModalOpen(false)}
+          targetOffer={applyTargetOffer}
+          targetApplication={applyTargetApplication}
+          onApplicationCreatedOrUpdated={handleMasterRefresh}
+        />
+      </LoadOnFirstOpen>
 
-      <CVModal
-        isOpen={isCVModalOpen}
-        onClose={() => setIsCVModalOpen(false)}
-      />
+      <LoadOnFirstOpen isOpen={isCVModalOpen}>
+        <CVModal
+          isOpen={isCVModalOpen}
+          onClose={() => setIsCVModalOpen(false)}
+        />
+      </LoadOnFirstOpen>
 
-      <OfferPrepModal
-        isOpen={isOfferPrepOpen}
-        onClose={() => setIsOfferPrepOpen(false)}
-        offer={prepTargetOffer}
-        onOpenPitchModal={handleDirectApplyFromOffer}
-      />
+      <LoadOnFirstOpen isOpen={isOfferPrepOpen}>
+        <OfferPrepModal
+          isOpen={isOfferPrepOpen}
+          onClose={() => setIsOfferPrepOpen(false)}
+          offer={prepTargetOffer}
+          onOpenPitchModal={handleDirectApplyFromOffer}
+        />
+      </LoadOnFirstOpen>
     </div>
   );
 }

@@ -229,9 +229,19 @@ async def sync_real_jobs_endpoint(db: Session = Depends(get_db)):
     verified_jobs = await sync_and_verify_real_jobs(target_min_offers=150)
 
     new_added = 0
+    # One query for every URL instead of one SELECT per scraped offer.
+    urls = list({item["url"] for item in verified_jobs if item.get("url")})
+    existing_by_url: dict = {}
+    for i in range(0, len(urls), 500):
+        for row in (
+            db.query(JobOffer)
+            .filter(JobOffer.url.in_(urls[i : i + 500]))
+            .order_by(JobOffer.id)
+        ):
+            existing_by_url.setdefault(row.url, row)  # same row .first() would return
     for item in verified_jobs:
         item.pop("hard_flags_list", None)
-        existing = db.query(JobOffer).filter(JobOffer.url == item["url"]).first()
+        existing = existing_by_url.get(item["url"])
         if not existing:
             new_offer = JobOffer(**item)
             db.add(new_offer)
